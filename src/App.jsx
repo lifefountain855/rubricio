@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BookOpen, FileCode2, KeyRound, LayoutList, Play, RotateCcw, Settings2, Square, Table } from 'lucide-react'
-import sample from '../../python/w12_scenarios.sql?raw'
+import sample from '../python/w12_scenarios.sql?raw'
 import { InputEditor, RubricEditor, SettingsEditor, SourceSummary } from '@/components/editor'
 import { Results } from '@/components/results'
 import { Button } from '@/components/ui/button'

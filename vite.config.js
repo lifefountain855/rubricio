@@ -19,7 +19,7 @@ export default defineConfig({
     fs: {
       allow: [
         fileURLToPath(new URL('.', import.meta.url)),
-        fileURLToPath(new URL('../python/w12_scenarios.sql', import.meta.url)),
+        fileURLToPath(new URL('./python/w12_scenarios.sql', import.meta.url)),
       ],
     },
   },
