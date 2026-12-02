@@ -30,7 +30,7 @@ CONFIG={
             "title":"validity",
             "points":10,
             "question":Score(instructions=INSTRUCTION,criteria=[
-                "the code is not sql", "the code is SQL but will throw errors", "the code is valid SQL and will not throw errors"
+                "the code is not sql", "the code is SQL but will throw errors in MYSQL", "the code is valid SQL and will not throw errors in a MYSQL"
             ]),
             "tolerance":0.65
         },

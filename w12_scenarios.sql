@@ -70,5 +70,4 @@ WITH ranks AS (
 )
 SELECT provider_name, title, imdb_score
 FROM ranks
-WHERE score_rank = 1
-ORDER BY provider_name;
+WHERE score_rank = 1;
