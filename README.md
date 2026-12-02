@@ -18,9 +18,20 @@ Open the local URL printed by Vite. The bundled Python example and its original 
 
 ## Serve a production build
 
+Run these commands from the repository root with Node.js 22.12 or newer.
+
 ```sh
+npm ci
 npm run build
 npm start
 ```
 
-The Node server serves the application and its `/api/evaluate` route on `127.0.0.1:4173` by default. Set `HOST` and `PORT` if needed. When deploying for remote users, put the server behind HTTPS. The TypeSafe relay is required for browser requests from origins TypeSafe does not allow directly.
+For a Node hosting service, set the build command to `npm ci && npm run build` and the start command to `npm start`. Set `HOST=0.0.0.0` if the platform routes traffic to the app over its network. The server uses the platform's `PORT` when provided and defaults to `127.0.0.1:4173` locally.
+
+Vite writes the production site to `dist/`. If your host serves static files, set its publish directory to `dist` and route `/api/evaluate` on the same origin to the Node server. If the browser tries to load `/src/main.jsx`, check that the host serves `dist/index.html` and purge any cached copy of the source HTML.
+
+## Cloudflare Pages
+
+For a Git-connected Pages project, leave **Root directory** blank to use the repository root, set **Build command** to `npm run build`, and set **Build output directory** to `dist`. Pages builds the `/api/evaluate` Function from the repository's `functions/` directory. Each client supplies their TypeSafe key in the app.
+
+For Direct Upload, run `npm ci`, `npm run build`, and `npx wrangler pages deploy dist` from the repository root. Use Wrangler so the deployment includes both the built files and the Pages Function.
