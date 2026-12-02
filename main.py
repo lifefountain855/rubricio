@@ -3,13 +3,14 @@ from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul, Score
 import json
 import os
 from dotenv import load_dotenv
-
 load_dotenv()
-
 
 RED = "\033[31m"
 GREEN = "\033[32m"
 RESET = "\033[0m"
+
+INSTRUCTION="Rate how completely the state accomplishes the critera"
+
 responsez = []
 CONFIG={
     "api_key":os.getenv("TYPESAFE_API_KEY"),
@@ -23,7 +24,24 @@ CONFIG={
         "default_index":12, # default file number
         "pop_last":True # whether to pop the last state (usually end of file)
     },
-    "confidence_tolerance":0.6 # percentage
+    "confidence_tolerance":0.6, # percentage
+    "questions":[
+        {
+            "title":"validity",
+            "points":10,
+            "question":Score(instructions=INSTRUCTION,criteria=[
+                "the code is not sql", "the code is SQL but will throw errors", "the code is valid SQL and will not throw errors"
+            ]),
+            "tolerance":0.65
+        },
+        {
+            "title":"goal",
+            "points":20,
+            "question":Score(instructions=INSTRUCTION,criteria=[
+                "does not match the intended goal of the scenario", "accomplishes the main goal but missing few points, filters, or ordering", "accomplishes goal and all targets, filtering, and ordering"
+            ])
+        },
+    ],
 }
 
 def score_bar(score, max_score=100, length=10, tolerance = CONFIG["confidence_tolerance"]):
@@ -35,25 +53,19 @@ def rescore(s):
     return s.replace('\\u2588','█').replace('\\u2591','░').replace('GREEN',GREEN).replace('RESET',RESET).replace('RED',RED)
 
 
-async def apicall(state,printr):
+async def apicall(state,qs,printr):
+    questions={}
+    for q in qs:
+        questions[q["title"]]=q["question"]
+    if printr: print(questions)
     async with AsyncTypeSafeClient(api_key=CONFIG["api_key"]) as client:
         response = await client.system_one(
             model=CONFIG["model"],
             state=state,
-            questions={
-                "sql": Noul(instructions="Is this query written in SQL?"),
-                "matching": Score(
-                    instructions="How well does this sql query match the scenario?",
-                    criteria=["does not match or invalid sql", "valid sql but missing few points", "valid sql and accomplishes goal and all targets"],
-                ),
-                "errors": Choice(
-                    instructions="What is the issue with this query not matching the scenario?",
-                    criteria={"invalid SQL or will throw error": 'err', "doesn't accomplish goal in scenario": 'miss_goal', "other": None, "no errors":'n/a'},
-                ),
-            },
+            questions=questions
         )
     responseX = json.loads(response.model_dump_json())["answers"]
-    # print(json.dumps(responseX),indent=4)
+    if printr: print(json.dumps(responseX,indent=4))
     return responseX
 
 
@@ -72,27 +84,49 @@ async def main():
     testing=input("testing? y / n (default)\n    ")
     scenarios = usefile()
     if testing == 'y':
-        scenarios = scenarios[0:1]
+        scenarios = [scenarios[0]]
     printr=input('print tests? y / n (default)\n  ')=='y'
 
     if printr: print(scenarios,'\n\n')
     i=1
+    allpoints=0
+    all_possible_points=0
     for s in scenarios:
-        s1 = await apicall(state=s,printr=printr)
-        if printr: print(s1,'\n')
+        s1 = await apicall(state=s,qs=CONFIG["questions"],printr=printr)
+        s2={}
+        ii=0
+        sumpoints=0
+        possible_points=0
+        for k,v in s1.items():
+            s2[k]={}
+            pts=0
+            thisq=CONFIG["questions"][ii]
+            if "tolerance" in thisq: 
+                tolerance=thisq["tolerance"]
+            else: 
+                tolerance=CONFIG["confidence_tolerance"]
+            match v["type"]:
+                case "score":
+                    pospts=thisq["points"]
+                    pts=round((v["score"]/(len(v["legend"])-1))*pospts)
+                    s2[k]["score"] = score_bar(v["score"],(len(v["legend"])-1),10,tolerance)
+                    s2[k]["confidence"] = score_bar(v["confidence"],1)
+                    s2[k]["points"]=f"{pts}/{pospts}"
+                case _: 
+                    s2[k]="notsure"
+            s1[k]=s2[k]
+            sumpoints=sumpoints+pts
+            possible_points=possible_points+pospts
+            ii=ii+1
         s1["scenario"] = i
-        s1["sql"] = score_bar(s1["sql"]["noul"],1)+f"  [{"GREENValid" if s1["sql"]["noul"] > 0.9 else "REDInvalid" }RESET]"
-        s1["matching"] = {
-            "score":score_bar(s1["matching"]["score"],2,tolerance=0.75)+f"  [{"GREENPass" if s1["matching"]["score"] > 1.5 else "REDFail" }RESET]",
-            "confidence":score_bar(s1["matching"]["confidence"],1),
-        }
-        s1["errors"] = {
-            max(s1["errors"]["probabilities"], key=s1["errors"]["probabilities"].get):score_bar(max(s1["errors"]["probabilities"].values()),1,tolerance=0.4),
-            "confidence":score_bar(s1["errors"]["confidence"],1),
-        }
+        s1["total_points"]=f"{sumpoints}/{possible_points}"
+        
         if printr: print(s1,'\n')
         responsez.append(s1)
+        allpoints=allpoints+sumpoints
+        all_possible_points=all_possible_points+possible_points
         i=i+1
+    responsez.append({"final_points":f"{allpoints}/{all_possible_points}","projected_grade":round((allpoints/all_possible_points)*100)})
     allresponsez=rescore(json.dumps(responsez,indent=4))
     print(allresponsez)
     

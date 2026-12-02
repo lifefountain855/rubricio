@@ -5,8 +5,11 @@ Utilizes Typesafe.ai Jev judgement model to test against a rubric
 ### v1:
 hardcoded questions, flexible file format and encoding, custom tolerance for confidence pass/fail
 
+### v1.1:
+dynamic questions setup, refactored calculation algorithms, added scoring with points and total points
+
 ### Coming soon:
-dynamic questioning and stating
+custom instructions and graphical user interface
 
 
 ## Configuration
