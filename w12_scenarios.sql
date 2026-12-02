@@ -54,7 +54,8 @@ SELECT customer_id, title,
 	LEAD(title) OVER (PARTITION BY customer_id ORDER BY acquired_date) as next_film_acquired
 FROM customer_library
 INNER JOIN film USING(film_id)
-ORDER BY customer_id, acquired_date;
+ORDER BY customer_id;
+/* ORDER BY customer_id, acquired_date */
 
 
 /* 5) Stretch Challenge (1 point)
@@ -70,4 +71,5 @@ WITH ranks AS (
 )
 SELECT provider_name, title, imdb_score
 FROM ranks
-WHERE score_rank = 1;
+WHERE score_rank = 1
+ORDER BY provider_name
