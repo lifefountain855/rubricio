@@ -33,10 +33,22 @@ function logFailure(stage, started, { upstream, error, timedOut, clientAborted }
     contentType: upstream?.headers.get('content-type')?.split(';')[0],
     typesafeRequestId: requestId && /^req_[a-z0-9_-]{1,100}$/i.test(requestId) ? requestId : undefined,
     errorName: typeof error?.name === 'string' && /^[a-z]{1,40}$/i.test(error.name) ? error.name : undefined,
+    errorKind: classifyFetchError(error),
     causeCode: typeof causeCode === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(causeCode) ? causeCode : undefined,
     timedOut,
     clientAborted,
   }))
+}
+
+function classifyFetchError(error) {
+  if (typeof error?.message !== 'string') return undefined
+  const message = error.message
+  if (/redirect/i.test(message)) return 'redirect'
+  if (/\bdns\b|resolve|enotfound/i.test(message)) return 'dns'
+  if (/\btls\b|\bssl\b|certificate/i.test(message)) return 'tls'
+  if (/abortsignal|invalid signal/i.test(message)) return 'request_signal'
+  if (/connection|socket|network/i.test(message)) return 'connection'
+  return 'unclassified'
 }
 
 export async function evaluate(authorization, body, signal) {
@@ -58,8 +70,12 @@ export async function evaluate(authorization, body, signal) {
       headers: { authorization, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: body.model, state: body.state, questions: body.questions }),
       signal: requestSignal,
-      redirect: 'error',
+      redirect: 'manual',
     })
+    if (upstream.status >= 300 && upstream.status < 400) {
+      logFailure('upstream_redirect', started, { upstream })
+      return send(502, { error: 'TypeSafe returned an unexpected redirect.' })
+    }
     stage = 'response'
     let parseError
     const payload = await upstream.json().catch((error) => {
