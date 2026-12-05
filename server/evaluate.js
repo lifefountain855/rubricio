@@ -23,32 +23,63 @@ function send(status, payload) {
   return Response.json(payload, { status, headers: { 'Cache-Control': 'no-store' } })
 }
 
+function logFailure(stage, started, { upstream, error, timedOut, clientAborted } = {}) {
+  const causeCode = error?.cause?.code ?? error?.code
+  const requestId = upstream?.headers.get('x-typesafe-request-id')
+  console.warn('typesafe_relay_failure', JSON.stringify({
+    stage,
+    elapsedMs: Date.now() - started,
+    upstreamStatus: upstream?.status,
+    contentType: upstream?.headers.get('content-type')?.split(';')[0],
+    typesafeRequestId: requestId && /^req_[a-z0-9_-]{1,100}$/i.test(requestId) ? requestId : undefined,
+    errorName: typeof error?.name === 'string' && /^[a-z]{1,40}$/i.test(error.name) ? error.name : undefined,
+    causeCode: typeof causeCode === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(causeCode) ? causeCode : undefined,
+    timedOut,
+    clientAborted,
+  }))
+}
+
 export async function evaluate(authorization, body, signal) {
   if (!body?.model || typeof body.model !== 'string' || typeof body.state !== 'string' ||
       !body.questions || typeof body.questions !== 'object' || Array.isArray(body.questions)) {
     return send(400, { error: 'Provide a model, scenario, and rubric questions.' })
   }
 
-  const timer = AbortSignal.timeout(120_000)
+  const started = Date.now()
+  let stage = 'setup'
+  let timer
+  let upstream
   try {
-    const upstream = await fetch(endpoint, {
+    timer = AbortSignal.timeout(120_000)
+    const requestSignal = AbortSignal.any([signal, timer])
+    stage = 'fetch'
+    upstream = await fetch(endpoint, {
       method: 'POST',
       headers: { authorization, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: body.model, state: body.state, questions: body.questions }),
-      signal: AbortSignal.any([signal, timer]),
+      signal: requestSignal,
       redirect: 'error',
     })
-    const payload = await upstream.json().catch(() => null)
+    stage = 'response'
+    let parseError
+    const payload = await upstream.json().catch((error) => {
+      parseError = error
+      return null
+    })
     if (!upstream.ok) {
+      if (upstream.status >= 500) logFailure('upstream_http', started, { upstream, error: parseError })
       return send(upstream.status, { error: providerError(upstream.status, payload, authorization.slice(7)) })
     }
     if (!payload?.answers || typeof payload.answers !== 'object' || Array.isArray(payload.answers)) {
+      logFailure('invalid_response', started, { upstream, error: parseError })
       return send(502, { error: 'TypeSafe returned an incomplete response.' })
     }
     return send(200, { answers: payload.answers })
-  } catch {
-    return send(timer.aborted ? 504 : 502, {
-      error: timer.aborted ? 'TypeSafe took too long to respond.' : 'Could not reach TypeSafe. Check your connection and try again.',
+  } catch (error) {
+    const timedOut = timer?.aborted ?? false
+    logFailure(stage, started, { upstream, error, timedOut, clientAborted: signal.aborted })
+    return send(timedOut ? 504 : 502, {
+      error: timedOut ? 'TypeSafe took too long to respond.' : 'Could not reach TypeSafe. Check your connection and try again.',
     })
   }
 }
